@@ -26,6 +26,38 @@ func solidPNG(t *testing.T, c color.Color) []byte {
 	return buf.Bytes()
 }
 
+func TestFitStillCapsLongSide(t *testing.T) {
+	t.Parallel()
+	wide := image.NewRGBA(image.Rect(0, 0, 2000, 10))
+	got := fitStill(wide, previewMaxSide)
+	b := got.Bounds()
+	if b.Dx() != previewMaxSide {
+		t.Fatalf("width %d want %d", b.Dx(), previewMaxSide)
+	}
+	if b.Dy() < 1 || b.Dy() > previewMaxSide {
+		t.Fatalf("height %d", b.Dy())
+	}
+
+	small := image.NewRGBA(image.Rect(0, 0, 8, 4))
+	same := fitStill(small, previewMaxSide)
+	if same.Bounds() != small.Bounds() {
+		t.Fatalf("small image changed: %v", same.Bounds())
+	}
+}
+
+func TestDecodeStillRejectsOversizeFrame(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, previewMaxSide+1, 1))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := decodeStill(bytes.NewReader(buf.Bytes()), previewMaxBytes)
+	if err == nil {
+		t.Fatal("expected oversized frame to be rejected before decode")
+	}
+}
+
 func TestDecodeStillPNG(t *testing.T) {
 	t.Parallel()
 	raw := solidPNG(t, color.RGBA{R: 255, A: 255})

@@ -126,7 +126,7 @@ Profile modal: `P` poke (not self; needs `remilia:interact.poke`), `o` open web 
 
 Media preview (`i`): `o` open original in browser, `Esc`/`q` close.
 
-Media shows as `[image ↗]` (clickable when the terminal supports OSC 8). `i` fetches the thumbnail (else full URL) over plain HTTP — not the OAuth client — and draws Unicode halfblocks via [mosaic](https://github.com/charmbracelet/x/mosaic). GIF first frame; video stays `o`. No Sixel/Kitty detect. `remiterm demo` message 5 has a sample PNG.
+Media shows as `[image ↗]` (clickable when the terminal supports OSC 8). `i` fetches the thumbnail (else full URL) over plain HTTP — not the OAuth client — and Bubble Tea draws it (Kitty graphics, iTerm2 inline images, Sixel, or colored half-blocks). Kitty inside tmux needs `allow-passthrough on`. GIF first frame; video stays `o`. `remiterm demo` message 5 has a sample PNG.
 
 Profile read uses public `GET /users/{username}` (no extra scope). Poke uses `POST /users/{handle}/poke`. Own-profile stats use `GET /me/stats` and need `remilia:stats.read`; missing scope hides the section.
 

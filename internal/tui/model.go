@@ -72,10 +72,13 @@ type Model struct {
 	showHelp   bool
 	profile    profileModal
 	preview    previewModal
-	detail     detailView
-	settings   settingsView
-	prefs      Settings
-	persist    PersistFunc
+	// imageSupport is how this terminal draws pictures. The zero value
+	// sizes boxes with Bubble Tea's 10×20 cell until the real size arrives.
+	imageSupport tea.ImageSupportMsg
+	detail       detailView
+	settings     settingsView
+	prefs        Settings
+	persist      PersistFunc
 
 	// stickToBottom when true, auto-scroll on new messages.
 	stickToBottom bool
@@ -317,10 +320,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.layout()
 		m.ready = true
-		if m.preview.open && m.preview.img != nil {
-			m.preview.art = m.renderPreviewArt()
-		}
 		m.redraw()
+		return m, nil
+
+	case tea.ImageSupportMsg:
+		m.imageSupport = msg
 		return m, nil
 
 	case meMsg:
@@ -926,6 +930,11 @@ func (m Model) View() tea.View {
 		}
 	}
 	v := tea.NewView(content)
+	if m.ready && m.preview.open {
+		if img, ok := m.previewImage(); ok {
+			v.Images = []tea.Image{img}
+		}
+	}
 	v.AltScreen = true
 	// Do not enable MouseMode: application mouse tracking makes terminals
 	// report clicks to the app instead of opening OSC 8 hyperlinks.
