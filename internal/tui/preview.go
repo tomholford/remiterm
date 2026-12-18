@@ -21,7 +21,8 @@ const (
 	previewCardHPad    = 6 // left/right border + padding
 	previewCardVPad    = 4 // top/bottom border + padding
 	previewTitleLines  = 1
-	previewFooterLines = 2 // blank row + key hints
+	previewFooterLines = 2 // blank row + one footer line, before wrapping
+	previewFooter      = "esc close · o open original"
 )
 
 // previewModal is a Canvas overlay for in-TUI stills.
@@ -80,7 +81,9 @@ func (m Model) openPreviewFor(msg api.Message) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) closePreview() (tea.Model, tea.Cmd) {
-	m.preview = previewModal{}
+	// Keep gen so a fetch still in flight cannot match the next open.
+	gen := m.preview.gen
+	m.preview = previewModal{gen: gen}
 	return m, nil
 }
 
@@ -184,14 +187,14 @@ func (m Model) renderPreviewCard(width, height int) string {
 	case m.preview.img != nil:
 		// Blank lines reserve the interior. Bubble Tea paints the picture
 		// over them; the footer stays on the row below.
-		_, innerH := previewImageBudget(width, height, m.preview.hint != "")
+		_, innerH := previewImageBudget(width, height, m.preview.hint)
 		if innerH > 0 {
 			b.WriteString(strings.Repeat("\n", innerH))
 		}
 	}
 
 	b.WriteString("\n")
-	b.WriteString(styleProfileLabel.Render("esc close · o open original"))
+	b.WriteString(styleProfileLabel.Render(previewFooter))
 	return styleProfileCard.Width(width).Height(height).Render(b.String())
 }
 
@@ -209,19 +212,30 @@ func previewCardHeight(termH int) int {
 	return termH
 }
 
-func previewImageBudget(termW, termH int, hasHint bool) (innerW, innerH int) {
+func previewImageBudget(termW, termH int, hint string) (innerW, innerH int) {
 	innerW = previewCardWidth(termW) - previewCardHPad
-	innerH = previewCardHeight(termH) - previewCardVPad - previewTitleLines - previewFooterLines
-	if hasHint {
-		innerH--
-	}
 	if innerW < 1 {
 		innerW = 1
 	}
+	footerLines := 1 + previewWrappedLines(previewFooter, innerW)
+	innerH = previewCardHeight(termH) - previewCardVPad - previewTitleLines - footerLines - previewWrappedLines(hint, innerW)
 	if innerH < 1 {
 		innerH = 1
 	}
 	return innerW, innerH
+}
+
+// previewWrappedLines is how many rows lipgloss gives s at width.
+// The card wraps its body to the inner width, so the image has to start
+// below the hint's wrapped rows, not below a single source line.
+func previewWrappedLines(s string, width int) int {
+	if s == "" {
+		return 0
+	}
+	if width < 1 {
+		width = 1
+	}
+	return lipgloss.Height(lipgloss.NewStyle().Width(width).Render(s))
 }
 
 // previewTerm is the canvas size renderPreviewOverlay uses.
@@ -275,17 +289,13 @@ func (m Model) previewImage() (tea.Image, bool) {
 	cardH := previewCardHeight(termH)
 	cardX := max(0, (termW-cardW)/2)
 	cardY := max(0, (termH-cardH)/2)
-	hasHint := m.preview.hint != ""
-	innerW, innerH := previewImageBudget(termW, termH, hasHint)
+	innerW, innerH := previewImageBudget(termW, termH, m.preview.hint)
 	cols, rows := previewImageSize(m.preview.img, innerW, innerH, m.imageSupport)
 	if cols < 1 || rows < 1 {
 		return tea.Image{}, false
 	}
 	x := cardX + previewCardHPad/2
-	y := cardY + previewCardVPad/2 + previewTitleLines
-	if hasHint {
-		y++
-	}
+	y := cardY + previewCardVPad/2 + previewTitleLines + previewWrappedLines(m.preview.hint, innerW)
 	clip := image.Rect(x, y, x+cols, y+rows).Intersect(image.Rect(0, 0, termW, termH))
 	if clip.Empty() {
 		return tea.Image{}, false

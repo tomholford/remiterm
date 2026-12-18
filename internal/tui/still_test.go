@@ -45,6 +45,19 @@ func TestFitStillCapsLongSide(t *testing.T) {
 	}
 }
 
+func TestDecodeStillRejectsOversizeFrame(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, previewMaxSide+1, 1))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := decodeStill(bytes.NewReader(buf.Bytes()), previewMaxBytes)
+	if err == nil {
+		t.Fatal("expected oversized frame to be rejected before decode")
+	}
+}
+
 func TestDecodeStillPNG(t *testing.T) {
 	t.Parallel()
 	raw := solidPNG(t, color.RGBA{R: 255, A: 255})

@@ -15,8 +15,8 @@ import (
 
 const (
 	previewMaxBytes = 2 << 20
-	// previewMaxSide bounds the bitmap kept for a preview. The card is a
-	// few dozen cells, so a longer side does not add visible detail.
+	// previewMaxSide is the largest frame decodeStill will allocate.
+	// A longer side is rejected from the header, before image.Decode.
 	previewMaxSide = 1024
 )
 
@@ -33,7 +33,14 @@ func decodeStill(r io.Reader, maxBytes int64) (image.Image, string, error) {
 	if int64(len(data)) > maxBytes {
 		return nil, "", fmt.Errorf("image exceeds %d byte limit", maxBytes)
 	}
-	img, format, err := image.Decode(bytes.NewReader(data))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", fmt.Errorf("decode image: %w", err)
+	}
+	if cfg.Width > previewMaxSide || cfg.Height > previewMaxSide {
+		return nil, "", fmt.Errorf("image is %dx%d, limit is %dpx on a side", cfg.Width, cfg.Height, previewMaxSide)
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, "", fmt.Errorf("decode image: %w", err)
 	}

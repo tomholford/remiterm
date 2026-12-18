@@ -197,7 +197,7 @@ func TestPreviewOverlayFillsTerminal(t *testing.T) {
 
 func TestPreviewImageBudget(t *testing.T) {
 	t.Parallel()
-	w, h := previewImageBudget(80, 24, false)
+	w, h := previewImageBudget(80, 24, "")
 	if w != 80-previewCardHPad {
 		t.Fatalf("innerW %d", w)
 	}
@@ -205,7 +205,7 @@ func TestPreviewImageBudget(t *testing.T) {
 	if h != wantH {
 		t.Fatalf("innerH %d want %d", h, wantH)
 	}
-	_, hintH := previewImageBudget(80, 24, true)
+	_, hintH := previewImageBudget(80, 24, previewHintAnimated)
 	if hintH != wantH-1 {
 		t.Fatalf("hint innerH %d want %d", hintH, wantH-1)
 	}
@@ -288,6 +288,80 @@ func TestPreviewViewImage(t *testing.T) {
 	m.preview = previewModal{open: true, hint: previewHintVideo}
 	if got := m.View().Images; len(got) != 0 {
 		t.Fatalf("video preview images: %d", len(got))
+	}
+}
+
+func TestPreviewStaleFetchAfterReopen(t *testing.T) {
+	t.Parallel()
+	raw := solidPNG(t, color.White)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(raw)
+	}))
+	t.Cleanup(srv.Close)
+
+	m := previewTestModel(api.Message{
+		ID: "1", Text: "pic", Author: api.Author{Handle: "alice"},
+		Media: []api.Media{{Kind: "image", URL: srv.URL + "/a.png"}},
+	})
+	m.selected = 0
+	got, first := m.openSelectedPreview()
+	m = got.(Model)
+	if first == nil {
+		t.Fatal("expected fetch")
+	}
+	got, _ = m.closePreview()
+	m = got.(Model)
+	got, second := m.openSelectedPreview()
+	m = got.(Model)
+	if second == nil || !m.preview.loading {
+		t.Fatal("reopen should fetch again")
+	}
+
+	got, _ = m.Update(first())
+	m = got.(Model)
+	if m.preview.img != nil || !m.preview.loading {
+		t.Fatal("fetch from the closed preview should not apply")
+	}
+
+	got, _ = m.Update(second())
+	m = got.(Model)
+	if m.preview.loading || m.preview.img == nil {
+		t.Fatal("fetch from the open preview should apply")
+	}
+}
+
+func TestPreviewNarrowHintStaysInCard(t *testing.T) {
+	t.Parallel()
+	raw := solidPNG(t, color.RGBA{B: 200, A: 255})
+	img, _, err := decodeStill(bytes.NewReader(raw), previewMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const termW, termH = 33, 24
+	m := previewTestModel()
+	m.width, m.height = termW, termH
+	m.preview = previewModal{open: true, img: img, hint: previewHintVideo}
+
+	card := m.renderPreviewCard(previewCardWidth(termW), previewCardHeight(termH))
+	if got := lipgloss.Height(card); got != termH {
+		t.Fatalf("card height %d want %d", got, termH)
+	}
+	placed, ok := m.previewImage()
+	if !ok {
+		t.Fatal("missing preview image")
+	}
+	innerW := termW - previewCardHPad
+	hintRows := lipgloss.Height(lipgloss.NewStyle().Width(innerW).Render(previewHintVideo))
+	if hintRows < 2 {
+		t.Fatalf("hint rows %d, want a wrap", hintRows)
+	}
+	wantY := previewCardVPad/2 + previewTitleLines + hintRows
+	if placed.Y != wantY {
+		t.Fatalf("Y %d want %d", placed.Y, wantY)
+	}
+	if placed.Y+placed.Height > termH-previewCardVPad/2-1 {
+		t.Fatalf("image ends on the footer: y=%d h=%d", placed.Y, placed.Height)
 	}
 }
 
