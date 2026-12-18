@@ -17,7 +17,7 @@ const (
 	previewCardMinWidth  = 24
 	previewCardMinHeight = 8
 	// styleProfileCard: rounded border + Padding(1, 2). Width/Height on the
-	// style include that chrome, so the mosaic budget subtracts it.
+	// style include that chrome, so the image budget subtracts it.
 	previewCardHPad    = 6 // left/right border + padding
 	previewCardVPad    = 4 // top/bottom border + padding
 	previewTitleLines  = 1
@@ -33,7 +33,6 @@ type previewModal struct {
 	err     string
 	gen     uint64
 	img     image.Image
-	art     string
 }
 
 type previewMsg struct {
@@ -71,7 +70,6 @@ func (m Model) openPreviewFor(msg api.Message) (tea.Model, tea.Cmd) {
 	m.preview.hint = hint
 	m.preview.err = ""
 	m.preview.img = nil
-	m.preview.art = ""
 	m.showHelp = false
 	if !ok {
 		m.preview.loading = false
@@ -98,7 +96,7 @@ func (m Model) fetchPreviewCmd(rawURL string, gen uint64) tea.Cmd {
 		if err != nil {
 			return previewMsg{gen: gen, url: rawURL, err: err}
 		}
-		return previewMsg{gen: gen, url: rawURL, img: img}
+		return previewMsg{gen: gen, url: rawURL, img: fitStill(img, previewMaxSide)}
 	}
 }
 
@@ -112,7 +110,6 @@ func (m Model) applyPreviewMsg(msg previewMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.preview.img = msg.img
-	m.preview.art = m.renderPreviewArt()
 	return m, nil
 }
 
@@ -184,9 +181,13 @@ func (m Model) renderPreviewCard(width, height int) string {
 	case m.preview.err != "":
 		b.WriteString(styleErr.Render(m.preview.err))
 		b.WriteString("\n")
-	case m.preview.art != "":
-		b.WriteString(strings.TrimRight(m.preview.art, "\n"))
-		b.WriteString("\n")
+	case m.preview.img != nil:
+		// Blank lines reserve the interior. Bubble Tea paints the picture
+		// over them; the footer stays on the row below.
+		_, innerH := previewImageBudget(width, height, m.preview.hint != "")
+		if innerH > 0 {
+			b.WriteString(strings.Repeat("\n", innerH))
+		}
 	}
 
 	b.WriteString("\n")
@@ -208,7 +209,7 @@ func previewCardHeight(termH int) int {
 	return termH
 }
 
-func previewMosaicBudget(termW, termH int, hasHint bool) (innerW, innerH int) {
+func previewImageBudget(termW, termH int, hasHint bool) (innerW, innerH int) {
 	innerW = previewCardWidth(termW) - previewCardHPad
 	innerH = previewCardHeight(termH) - previewCardVPad - previewTitleLines - previewFooterLines
 	if hasHint {
@@ -223,12 +224,80 @@ func previewMosaicBudget(termW, termH int, hasHint bool) (innerW, innerH int) {
 	return innerW, innerH
 }
 
-func (m Model) renderPreviewArt() string {
-	if m.preview.img == nil {
-		return ""
+// previewTerm is the canvas size renderPreviewOverlay uses.
+func (m Model) previewTerm() (w, h int) {
+	w, h = m.width, m.height
+	if w < 20 {
+		w = 20
 	}
-	innerW, innerH := previewMosaicBudget(m.width, m.height, m.preview.hint != "")
-	return renderMosaic(m.preview.img, innerW, innerH)
+	if h < 8 {
+		h = 8
+	}
+	return w, h
+}
+
+// previewImageSize fits img into maxCols×maxRows cells.
+// Width is the budget first; height follows the picture and the terminal's
+// cell size, then the other side is clamped. A zero ImageSupportMsg uses
+// Bubble Tea's default 10×20 cell.
+func previewImageSize(img image.Image, maxCols, maxRows int, sup tea.ImageSupportMsg) (cols, rows int) {
+	if img == nil || maxCols < 1 || maxRows < 1 {
+		return 0, 0
+	}
+	cols, rows = sup.ImageSize(img, maxCols, 0)
+	if rows > maxRows {
+		cols, rows = sup.ImageSize(img, 0, maxRows)
+	}
+	if cols > maxCols {
+		cols, rows = sup.ImageSize(img, maxCols, 0)
+	}
+	if rows > maxRows {
+		rows = maxRows
+	}
+	if cols < 1 {
+		cols = 1
+	}
+	if rows < 1 {
+		rows = 1
+	}
+	return cols, rows
+}
+
+// previewImage is the picture placed over the preview card.
+// Coordinates match the card's content origin: centered card, then border
+// and padding, then the title and optional hint.
+func (m Model) previewImage() (tea.Image, bool) {
+	if !m.preview.open || m.preview.loading || m.preview.err != "" || m.preview.img == nil {
+		return tea.Image{}, false
+	}
+	termW, termH := m.previewTerm()
+	cardW := previewCardWidth(termW)
+	cardH := previewCardHeight(termH)
+	cardX := max(0, (termW-cardW)/2)
+	cardY := max(0, (termH-cardH)/2)
+	hasHint := m.preview.hint != ""
+	innerW, innerH := previewImageBudget(termW, termH, hasHint)
+	cols, rows := previewImageSize(m.preview.img, innerW, innerH, m.imageSupport)
+	if cols < 1 || rows < 1 {
+		return tea.Image{}, false
+	}
+	x := cardX + previewCardHPad/2
+	y := cardY + previewCardVPad/2 + previewTitleLines
+	if hasHint {
+		y++
+	}
+	clip := image.Rect(x, y, x+cols, y+rows).Intersect(image.Rect(0, 0, termW, termH))
+	if clip.Empty() {
+		return tea.Image{}, false
+	}
+	return tea.Image{
+		Image:  m.preview.img,
+		X:      x,
+		Y:      y,
+		Width:  cols,
+		Height: rows,
+		Clip:   &clip,
+	}, true
 }
 
 func (m Model) detailOpenPreview() (tea.Model, tea.Cmd) {

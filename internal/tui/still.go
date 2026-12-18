@@ -9,10 +9,16 @@ import (
 	_ "image/png"
 	"io"
 
+	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
 
-const previewMaxBytes = 2 << 20
+const (
+	previewMaxBytes = 2 << 20
+	// previewMaxSide bounds the bitmap kept for a preview. The card is a
+	// few dozen cells, so a longer side does not add visible detail.
+	previewMaxSide = 1024
+)
 
 // decodeStill reads at most maxBytes and decodes a still image.
 // GIF animation yields the first frame. Unknown or truncated payloads error.
@@ -32,4 +38,31 @@ func decodeStill(r io.Reader, maxBytes int64) (image.Image, string, error) {
 		return nil, "", fmt.Errorf("decode image: %w", err)
 	}
 	return img, format, nil
+}
+
+// fitStill scales img so its longer side is at most maxSide.
+// An image already within the limit is returned as-is.
+func fitStill(img image.Image, maxSide int) image.Image {
+	if img == nil {
+		return nil
+	}
+	if maxSide < 1 {
+		maxSide = previewMaxSide
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 || (w <= maxSide && h <= maxSide) {
+		return img
+	}
+	var nw, nh int
+	if w >= h {
+		nw = maxSide
+		nh = max(1, h*maxSide/w)
+	} else {
+		nh = maxSide
+		nw = max(1, w*maxSide/h)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	return dst
 }
