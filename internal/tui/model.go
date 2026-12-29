@@ -58,9 +58,10 @@ type Model struct {
 	height int
 	ready  bool
 
-	selected   int // index into store.order; -1 = none / follow live
-	replyToID  string
-	replyLabel string
+	selected     int // index into visibleMessages(); -1 = none / follow live
+	mentionsOnly bool
+	replyToID    string
+	replyLabel   string
 
 	status     string // transient UX: "sent", "sending…", "opened in browser"
 	statusGen  uint64 // bumps on each setTransientStatus; clear only if gen matches
@@ -332,6 +333,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errMsg = "whoami: " + msg.err.Error()
 		} else {
 			m.meHandle = msg.handle
+			m.redraw()
 		}
 		return m, nil
 
@@ -383,29 +385,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Keep viewport position and selection identity across prepend.
 			yBefore := m.viewport.YOffset()
 			linesBefore := m.viewport.TotalLineCount()
-			keepID := m.store.idAt(m.selected)
+			keepID := m.selectedMessageID()
 			_ = m.store.mergeAPI(msg.res, true)
 			m.persistMessages(msg.res.Messages)
-			if keepID != "" {
-				if idx := m.store.indexOf(keepID); idx >= 0 {
-					m.selected = idx
-				}
-			}
+			m.restoreSelectedMessageID(keepID)
 			m.redraw()
 			anchorAfterPrepend(&m.viewport, yBefore, linesBefore)
 			return m, m.maybePrefetchOlder()
 		}
 
-		keepID := m.store.idAt(m.selected)
+		keepID := m.selectedMessageID()
 		added := m.store.mergeLatest(msg.res)
 		m.persistMessages(msg.res.Messages)
-		if keepID != "" {
-			if idx := m.store.indexOf(keepID); idx >= 0 {
-				m.selected = idx
-			} else if m.store.len() > 0 && m.selected >= m.store.len() {
-				m.selected = m.store.len() - 1
-			}
-		}
+		m.restoreSelectedMessageID(keepID)
 		if !wasBottom && added > 0 {
 			m.pendingNew += added
 		}
@@ -576,6 +568,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.redraw()
 			return m, nil
 		}
+		if m.mentionsOnly {
+			m.setMentionsOnly(false)
+			return m, nil
+		}
 		if m.focus == focusMessages {
 			m.focus = focusCompose
 			m.textarea.Focus()
@@ -598,6 +594,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.focus == focusMessages {
 			return m.toggleReply()
 		}
+	case "@":
+		if m.focus == focusMessages {
+			m.toggleMentionsOnly()
+			return m, nil
+		}
 	case "R":
 		if m.focus == focusMessages {
 			return m, m.fetchLatest(false)
@@ -613,7 +614,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "g":
 		if m.focus == focusMessages {
-			if m.store.len() > 0 {
+			if len(m.visibleMessages()) > 0 {
 				m.selected = 0
 			}
 			m.stickToBottom = false
@@ -624,8 +625,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "G":
 		if m.focus == focusMessages {
-			if m.store.len() > 0 {
-				m.selected = m.store.len() - 1
+			if vis := m.visibleMessages(); len(vis) > 0 {
+				m.selected = len(vis) - 1
 			}
 			m.stickToBottom = true
 			m.pendingNew = 0
@@ -648,10 +649,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "up", "k":
 		if m.focus == focusMessages {
+			vis := m.visibleMessages()
 			if m.selected > 0 {
 				m.selected--
-			} else if m.selected < 0 && m.store.len() > 0 {
-				m.selected = m.store.len() - 1
+			} else if m.selected < 0 && len(vis) > 0 {
+				m.selected = len(vis) - 1
 			}
 			m.stickToBottom = false
 			m.redraw()
@@ -660,12 +662,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "down", "j":
 		if m.focus == focusMessages {
-			if m.selected >= 0 && m.selected < m.store.len()-1 {
+			vis := m.visibleMessages()
+			if m.selected >= 0 && m.selected < len(vis)-1 {
 				m.selected++
 			}
 			m.redraw()
 			m.ensureSelectedVisible()
-			if m.selected == m.store.len()-1 {
+			if len(vis) > 0 && m.selected == len(vis)-1 {
 				m.stickToBottom = true
 				m.pendingNew = 0
 			}
@@ -757,14 +760,14 @@ func (m *Model) resetOldLoadBurst() {
 // toggleReply starts a reply to the selected message, or cancels if that
 // message is already the reply target.
 func (m Model) toggleReply() (tea.Model, tea.Cmd) {
-	if m.store.len() == 0 {
+	list := m.visibleMessages()
+	if len(list) == 0 {
 		return m, nil
 	}
 	idx := m.selected
 	if idx < 0 {
-		idx = m.store.len() - 1
+		idx = len(list) - 1
 	}
-	list := m.store.list()
 	if idx < 0 || idx >= len(list) {
 		return m, nil
 	}
@@ -800,15 +803,15 @@ func (m Model) replyBannerLabel() string {
 }
 
 func (m Model) openSelectedMedia() (tea.Model, tea.Cmd) {
-	if m.store.len() == 0 {
+	list := m.visibleMessages()
+	if len(list) == 0 {
 		m.errMsg = "no messages"
 		return m, nil
 	}
 	idx := m.selected
 	if idx < 0 {
-		idx = m.store.len() - 1
+		idx = len(list) - 1
 	}
-	list := m.store.list()
 	if idx < 0 || idx >= len(list) {
 		return m, nil
 	}
@@ -961,9 +964,12 @@ func (m Model) renderMain() string {
 }
 
 func (m *Model) renderMessages() string {
-	list := m.store.list()
+	list := m.visibleMessages()
 	if len(list) == 0 {
 		m.itemSpans = nil
+		if m.mentionsOnly {
+			return styleStatus.Render("no mentions yet (press @ to show all)")
+		}
 		return styleStatus.Render("no messages yet…")
 	}
 	var b strings.Builder
@@ -1010,7 +1016,7 @@ func (m Model) formatMessage(msg api.Message, selected bool) string {
 	// Child body: text + media + reactions + edited.
 	var body strings.Builder
 	text := strings.ReplaceAll(msg.Text, "\n", "↵ ")
-	body.WriteString(text)
+	body.WriteString(highlightMentions(text, m.meHandle, styleMention))
 	for _, med := range msg.Media {
 		// Compact label; full path is useless noise. Hyperlink (OSC 8) makes it
 		// clickable in supporting terminals; `o` always works with the absolute URL.
@@ -1093,6 +1099,7 @@ const helpText = `remiterm help
   PgUp/PgDn    page scroll
   g / G        oldest / latest (select + scroll)
   r            reply to selected message (toggle)
+  @            toggle mentions filter (messages focus)
   R            force refresh (messages focus)
   o            open media / URL (messages focus)
   i            preview media in-terminal (messages focus)

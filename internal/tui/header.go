@@ -56,6 +56,9 @@ func (m Model) renderHeader() string {
 	if m.meHandle != "" {
 		left += styleStatus.Render(" @" + m.meHandle)
 	}
+	if m.mentionsOnly {
+		left += styleBanner.Render(" · @mentions")
+	}
 	if m.pendingNew > 0 {
 		left += styleBanner.Render(fmt.Sprintf("  ↓ %d new", m.pendingNew))
 	}

@@ -44,15 +44,15 @@ type previewMsg struct {
 }
 
 func (m Model) openSelectedPreview() (tea.Model, tea.Cmd) {
-	if m.store == nil || m.store.len() == 0 {
+	list := m.visibleMessages()
+	if len(list) == 0 {
 		m.errMsg = "no messages"
 		return m, nil
 	}
 	idx := m.selected
 	if idx < 0 {
-		idx = m.store.len() - 1
+		idx = len(list) - 1
 	}
-	list := m.store.list()
 	if idx < 0 || idx >= len(list) {
 		return m, nil
 	}

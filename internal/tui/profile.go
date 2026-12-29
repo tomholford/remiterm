@@ -52,14 +52,14 @@ type statsMsg struct {
 
 // selectedAuthorHandle returns the handle of the currently selected message author.
 func (m Model) selectedAuthorHandle() string {
-	if m.store == nil || m.store.len() == 0 {
+	list := m.visibleMessages()
+	if len(list) == 0 {
 		return ""
 	}
 	idx := m.selected
 	if idx < 0 {
-		idx = m.store.len() - 1
+		idx = len(list) - 1
 	}
-	list := m.store.list()
 	if idx < 0 || idx >= len(list) {
 		return ""
 	}

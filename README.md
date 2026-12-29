@@ -97,6 +97,7 @@ Chat (compose / messages):
 | `PgUp`/`PgDn` | Page scroll |
 | `g`/`G` | Oldest / latest (select + scroll) |
 | `r` | Reply to selected message (toggle) |
+| `@` | Toggle mentions filter (messages focus) |
 | `R` | Force refresh (messages focus) |
 | `o` | Open selected media / URL in browser |
 | `i` | Preview selected still in-terminal |

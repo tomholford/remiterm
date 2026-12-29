@@ -51,8 +51,11 @@ func (m Model) openDetail(msgID string) (tea.Model, tea.Cmd) {
 func (m Model) closeDetail() (tea.Model, tea.Cmd) {
 	focusID := m.detail.focusID
 	m.detail = detailView{}
-	if idx := m.store.indexOf(focusID); idx >= 0 {
-		m.selected = idx
+	for i, msg := range m.visibleMessages() {
+		if msg.ID == focusID {
+			m.selected = i
+			break
+		}
 	}
 	m.focus = focusMessages
 	m.textarea.Blur()
@@ -63,18 +66,18 @@ func (m Model) closeDetail() (tea.Model, tea.Cmd) {
 
 // openSelectedDetail opens detail for the list selection.
 func (m Model) openSelectedDetail() (tea.Model, tea.Cmd) {
-	if m.store == nil || m.store.len() == 0 {
+	list := m.visibleMessages()
+	if len(list) == 0 {
 		return m, nil
 	}
 	idx := m.selected
 	if idx < 0 {
-		idx = m.store.len() - 1
+		idx = len(list) - 1
 	}
-	id := m.store.idAt(idx)
-	if id == "" {
+	if idx < 0 || idx >= len(list) {
 		return m, nil
 	}
-	return m.openDetail(id)
+	return m.openDetail(list[idx].ID)
 }
 
 func (m Model) handleDetailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -240,9 +243,9 @@ func (m Model) renderChainItem(it chainItem, selected bool) string {
 	// Body: full text for focus; one-line snippet for ancestors/children.
 	var body strings.Builder
 	if it.Kind == chainFocus {
-		body.WriteString(msg.Text)
+		body.WriteString(highlightMentions(msg.Text, m.meHandle, styleMention))
 	} else {
-		body.WriteString(truncateSnippet(msg.Text, replySnippetMax))
+		body.WriteString(highlightMentions(truncateSnippet(msg.Text, replySnippetMax), m.meHandle, styleMention))
 	}
 	for _, med := range msg.Media {
 		href := absoluteURL(m.apiBase, med.URL)

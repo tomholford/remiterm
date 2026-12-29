@@ -100,6 +100,7 @@ var (
 	styleErr            lipgloss.Style
 	styleHandle         lipgloss.Style
 	styleHandleOwn      lipgloss.Style
+	styleMention        lipgloss.Style
 	styleTime           lipgloss.Style
 	styleReply          lipgloss.Style
 	styleMedia          lipgloss.Style
@@ -159,6 +160,10 @@ func rebuildStyles() {
 	styleHandleOwn = lipgloss.NewStyle().
 		Bold(true).
 		Foreground(colorOwn)
+
+	styleMention = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(colorMedia)
 
 	styleTime = lipgloss.NewStyle().
 		Foreground(colorDim)
