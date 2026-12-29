@@ -320,3 +320,79 @@ func TestPokeCooldown(t *testing.T) {
 		t.Fatalf("%+v", ae)
 	}
 }
+
+func TestSetGlobalChatReaction(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodPost || r.URL.Path != "/global-chat/messages/1042/reactions" {
+			t.Fatalf("%s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Fatalf("auth %q", got)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["emoji"] != "🔥" {
+			t.Fatalf("emoji=%v", body["emoji"])
+		}
+		if calls == 1 {
+			if body["is_reacted"] != true {
+				t.Fatalf("want is_reacted=true, got %v", body["is_reacted"])
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{"message_id": "1042", "emoji": "🔥", "is_reacted": true, "count": 2},
+			})
+			return
+		}
+		if calls == 2 {
+			if body["is_reacted"] != false {
+				t.Fatalf("want is_reacted=false, got %v", body["is_reacted"])
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "insufficient_scope", "message": "missing scope"}})
+	}))
+	t.Cleanup(srv.Close)
+
+	c := New(srv.URL, "tok")
+	res, err := c.SetGlobalChatReaction(context.Background(), "1042", "🔥", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Count == nil || *res.Count != 2 || res.IsReacted == nil || !*res.IsReacted {
+		t.Fatalf("%+v", res)
+	}
+
+	empty, err := c.SetGlobalChatReaction(context.Background(), "1042", "🔥", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Count != nil || empty.IsReacted != nil {
+		t.Fatalf("expected empty result, got %+v", empty)
+	}
+
+	_, err = c.SetGlobalChatReaction(context.Background(), "1042", "🔥", true)
+	var ae *Error
+	if !errors.As(err, &ae) || ae.Status != 403 || ae.Code != "insufficient_scope" {
+		t.Fatalf("want 403 insufficient_scope, got %v", err)
+	}
+
+	for _, bad := range []struct {
+		id, emoji string
+	}{
+		{"", "🔥"},
+		{"abc", "🔥"},
+		{"1042", ""},
+		{"1042", "bad\nemoji"},
+	} {
+		_, err = c.SetGlobalChatReaction(context.Background(), bad.id, bad.emoji, true)
+		if !errors.As(err, &ae) || ae.Status != 400 || ae.Code != "invalid_request" {
+			t.Fatalf("case %+v: want 400 invalid_request, got %v", bad, err)
+		}
+	}
+}

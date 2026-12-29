@@ -62,16 +62,18 @@ type Model struct {
 	replyToID  string
 	replyLabel string
 
-	status     string // transient UX: "sent", "sending…", "opened in browser"
-	statusGen  uint64 // bumps on each setTransientStatus; clear only if gen matches
-	errMsg     string
-	lastPoll   time.Time // last successful poll
-	pollFailed bool      // most recent poll attempt failed
-	loading    bool
-	loadingOld bool
-	showHelp   bool
-	profile    profileModal
-	preview    previewModal
+	status      string // transient UX: "sent", "sending…", "opened in browser"
+	statusGen   uint64 // bumps on each setTransientStatus; clear only if gen matches
+	errMsg      string
+	lastPoll    time.Time // last successful poll
+	pollFailed  bool      // most recent poll attempt failed
+	loading     bool
+	loadingOld  bool
+	showHelp    bool
+	profile     profileModal
+	reaction    reactionModal
+	myReactions map[string]bool
+	preview     previewModal
 	// imageSupport is how this terminal draws pictures. The zero value
 	// sizes boxes with Bubble Tea's 10×20 cell until the real size arrives.
 	imageSupport tea.ImageSupportMsg
@@ -463,6 +465,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case previewMsg:
 		return m.applyPreviewMsg(msg)
 
+	case reactionMsg:
+		return m.applyReactionMsg(msg)
+
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
@@ -485,9 +490,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	// Preview overlay wins over profile, settings, detail, help, and chat.
+	// Preview overlay wins over reaction, profile, settings, detail, help, and chat.
 	if m.preview.open {
 		return m.handlePreviewKey(msg)
+	}
+	if m.reaction.open {
+		return m.handleReactionKey(msg)
 	}
 	// Profile modal wins over settings, detail, help, and chat keybindings.
 	if m.profile.open {
@@ -597,6 +605,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// Reply (toggle) only in messages focus so compose can still type "r".
 		if m.focus == focusMessages {
 			return m.toggleReply()
+		}
+	case "e":
+		if m.focus == focusMessages {
+			return m.openSelectedReactionPicker()
 		}
 	case "R":
 		if m.focus == focusMessages {
@@ -925,6 +937,9 @@ func (m Model) View() tea.View {
 		if m.profile.open {
 			content = m.renderProfileOverlay(content)
 		}
+		if m.reaction.open {
+			content = m.renderReactionOverlay(content)
+		}
 		if m.preview.open {
 			content = m.renderPreviewOverlay(content)
 		}
@@ -1022,11 +1037,7 @@ func (m Model) formatMessage(msg api.Message, selected bool) string {
 		body.WriteString(mediaLabel(href, med.Kind))
 	}
 	if len(msg.Reactions) > 0 {
-		var parts []string
-		for _, r := range msg.Reactions {
-			parts = append(parts, fmt.Sprintf("%s%d", r.Emoji, r.Count))
-		}
-		body.WriteString(styleTime.Render("  " + strings.Join(parts, " ")))
+		body.WriteString("  " + m.formatReactions(msg))
 	}
 	if isEdited(msg) {
 		body.WriteString(styleTime.Render(" (edited)"))
@@ -1093,6 +1104,7 @@ const helpText = `remiterm help
   PgUp/PgDn    page scroll
   g / G        oldest / latest (select + scroll)
   r            reply to selected message (toggle)
+  e            react to selected message (messages focus)
   R            force refresh (messages focus)
   o            open media / URL (messages focus)
   i            preview media in-terminal (messages focus)
@@ -1110,6 +1122,7 @@ Message detail (Enter from messages):
   j/k          move along reply chain
   Enter        re-root detail on selected chain item
   r            reply to selected → compose
+  e            react to selected message
   o            open media / URL
   i            preview media in-terminal
   p            profile of selected author

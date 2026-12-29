@@ -272,3 +272,28 @@ func TestPreviewPNGRoute(t *testing.T) {
 		t.Fatalf("not a png (%d bytes)", len(body))
 	}
 }
+
+func TestServerReactions(t *testing.T) {
+	t.Parallel()
+	s := NewServer(Options{Pages: 1, PageSize: 5, Latency: 0})
+	s.SetLogger(nil)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	c := api.New(ts.URL, "")
+	added, err := c.SetGlobalChatReaction(context.Background(), "1", "🔥", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.Count == nil || *added.Count != 1 || added.IsReacted == nil || !*added.IsReacted {
+		t.Fatalf("added=%+v", added)
+	}
+
+	removed, err := c.SetGlobalChatReaction(context.Background(), "1", "🔥", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed.Count == nil || *removed.Count != 0 || removed.IsReacted == nil || *removed.IsReacted {
+		t.Fatalf("removed=%+v", removed)
+	}
+}

@@ -21,11 +21,11 @@ func footerKeyHints(focus focusArea, profileOpen, detailOpen, settingsOpen, prev
 		return "j/k select · Enter cycle · Esc close"
 	}
 	if detailOpen {
-		return "j/k · Enter · r reply · o/i · p profile · Esc · ?"
+		return "j/k · Enter · r reply · e react · o/i · p profile · Esc · ?"
 	}
 	switch focus {
 	case focusMessages:
-		return "j/k · Enter · r reply · p profile · m me · o/i · Tab compose · ? · q"
+		return "j/k · Enter · r reply · e react · p profile · m me · o/i · Tab compose · ? · q"
 	default:
 		return "Enter send · Ctrl+J newline · Tab messages · Ctrl+G help · Ctrl+S settings · Ctrl+C quit"
 	}

@@ -45,6 +45,7 @@ func NewServer(opts Options) *Server {
 	mux.HandleFunc("/me", s.handleMe)
 	mux.HandleFunc("/me/stats", s.handleMeStats)
 	mux.HandleFunc("/global-chat/messages", s.handleMessages)
+	mux.HandleFunc("/global-chat/messages/", s.handleMessageSubroute)
 	mux.HandleFunc("/users/", s.handleUsers)
 	mux.HandleFunc("/img/preview.png", s.handlePreviewPNG)
 	s.httpSrv = &http.Server{Handler: mux}
@@ -263,6 +264,82 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 
 	s.logreq("demo PostGlobalChat id=%s calls=%d", msg.ID, s.calls.Load())
 	writeJSON(w, map[string]any{"data": msg})
+}
+
+func (s *Server) handleMessageSubroute(w http.ResponseWriter, r *http.Request) {
+	s.calls.Add(1)
+	s.delay()
+	trimmed := strings.TrimPrefix(r.URL.Path, "/global-chat/messages/")
+	id, rest, ok := strings.Cut(trimmed, "/")
+	if !ok || id == "" || rest != "reactions" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Emoji     string `json:"emoji"`
+		IsReacted bool   `json:"is_reacted"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if body.Emoji == "" {
+		http.Error(w, "emoji required", http.StatusBadRequest)
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i := range s.msgs {
+		if s.msgs[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		http.Error(w, "message not found", http.StatusNotFound)
+		return
+	}
+	count := toggleDemoReaction(&s.msgs[idx], body.Emoji, body.IsReacted)
+	writeJSON(w, map[string]any{
+		"data": api.ReactionResult{
+			MessageID: id,
+			Emoji:     body.Emoji,
+			IsReacted: &body.IsReacted,
+			Count:     &count,
+		},
+	})
+}
+
+func toggleDemoReaction(msg *api.Message, emoji string, isReacted bool) int {
+	existing := 0
+	wasReacted := false
+	next := make([]api.Reaction, 0, len(msg.Reactions)+1)
+	for _, r := range msg.Reactions {
+		if r.Emoji == emoji {
+			existing = r.Count
+			wasReacted = r.IsReacted != nil && *r.IsReacted
+			continue
+		}
+		next = append(next, r)
+	}
+	count := existing
+	if isReacted && !wasReacted {
+		count++
+	} else if !isReacted && wasReacted && count > 0 {
+		count--
+	}
+	if count > 0 {
+		on := isReacted
+		next = append(next, api.Reaction{Emoji: emoji, Count: count, IsReacted: &on})
+	}
+	msg.Reactions = next
+	return count
 }
 
 // pageBefore returns up to limit messages strictly older than before

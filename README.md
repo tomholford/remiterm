@@ -97,6 +97,7 @@ Chat (compose / messages):
 | `PgUp`/`PgDn` | Page scroll |
 | `g`/`G` | Oldest / latest (select + scroll) |
 | `r` | Reply to selected message (toggle) |
+| `e` | React to selected message (messages focus) |
 | `R` | Force refresh (messages focus) |
 | `o` | Open selected media / URL in browser |
 | `i` | Preview selected still in-terminal |
@@ -117,6 +118,7 @@ Message detail (`Enter` from messages):
 | `j`/`k` | Move along the reply chain |
 | `Enter` | Re-root detail on the selected chain item |
 | `r` | Reply to selected → compose |
+| `e` | React to selected message |
 | `o` / `i` / `p` | Open media · preview still · profile |
 | `Esc` / `q` | Back to messages (selects the detail focus) |
 

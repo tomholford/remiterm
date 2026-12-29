@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -102,6 +101,8 @@ func (m Model) handleDetailKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "r":
 		return m.detailReply()
+	case "e":
+		return m.detailOpenReaction()
 	case "o":
 		return m.detailOpenMedia()
 	case "i":
@@ -158,6 +159,15 @@ func (m Model) detailOpenProfile() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.openProfile(h, false)
+}
+
+func (m Model) detailOpenReaction() (tea.Model, tea.Cmd) {
+	it, ok := m.detailSelectedItem()
+	if !ok || it.Kind == chainMissingParent || it.Msg.ID == "" {
+		m.errMsg = "no message selected"
+		return m, nil
+	}
+	return m.openReactionPicker(it.Msg.ID)
 }
 
 func (m Model) detailSelectedItem() (chainItem, bool) {
@@ -253,12 +263,8 @@ func (m Model) renderChainItem(it chainItem, selected bool) string {
 		body.WriteString(mediaLabel(href, med.Kind))
 	}
 	if len(msg.Reactions) > 0 {
-		var parts []string
-		for _, r := range msg.Reactions {
-			parts = append(parts, fmt.Sprintf("%s%d", r.Emoji, r.Count))
-		}
 		body.WriteString("\n")
-		body.WriteString(styleTime.Render(strings.Join(parts, " ")))
+		body.WriteString(m.formatReactions(msg))
 	}
 	if isEdited(msg) {
 		body.WriteString(styleTime.Render(" (edited)"))

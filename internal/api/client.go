@@ -51,10 +51,23 @@ type Media struct {
 	IsAnimated   bool   `json:"is_animated"`
 }
 
+// ReactionEmojis are the reactions supported by RemiliaNET global chat.
+var ReactionEmojis = []string{"\U0001F639", "\U0001F90D", "\U0001F44D", "\U0001F62E", "\U0001F525"}
+
 // Reaction summary on a message.
 type Reaction struct {
-	Emoji string `json:"emoji"`
-	Count int    `json:"count"`
+	Emoji     string `json:"emoji"`
+	Count     int    `json:"count"`
+	IsReacted *bool  `json:"is_reacted,omitempty"`
+}
+
+// ReactionResult is the optional data payload returned by
+// POST /global-chat/messages/{id}/reactions.
+type ReactionResult struct {
+	MessageID string `json:"message_id,omitempty"`
+	Emoji     string `json:"emoji,omitempty"`
+	IsReacted *bool  `json:"is_reacted,omitempty"`
+	Count     *int   `json:"count,omitempty"`
 }
 
 // Message is a global-chat message.
@@ -251,6 +264,52 @@ func (c *Client) PostGlobalChat(ctx context.Context, text, replyToID string) (Me
 		return Message{}, err
 	}
 	return out.Data, nil
+}
+
+// SetGlobalChatReaction adds or removes a reaction on a global-chat message.
+// Requires remilia:chat.write (user-delegated token).
+func (c *Client) SetGlobalChatReaction(ctx context.Context, messageID, emoji string, isReacted bool) (ReactionResult, error) {
+	messageID = strings.TrimSpace(messageID)
+	if !isNumericID(messageID) {
+		return ReactionResult{}, &Error{Status: 400, Code: "invalid_request", Message: "message_id must be numeric"}
+	}
+	if !isValidReactionEmoji(emoji) {
+		return ReactionResult{}, &Error{Status: 400, Code: "invalid_request", Message: "emoji is required"}
+	}
+	path := "/global-chat/messages/" + url.PathEscape(messageID) + "/reactions"
+	body := map[string]any{
+		"emoji":      emoji,
+		"is_reacted": isReacted,
+	}
+	var out dataEnvelope[ReactionResult]
+	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
+		return ReactionResult{}, err
+	}
+	return out.Data, nil
+}
+
+func isNumericID(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidReactionEmoji(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, dest any) error {
